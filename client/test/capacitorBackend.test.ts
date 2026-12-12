@@ -286,19 +286,39 @@ describe('CapacitorBackend plugin KV', () => {
     expect(docs.find((d) => d.id === 'state/deck/counters')?.value).toBe('{"clock":3}');
   });
 
-  it('recovers un-indexed deck state keys from Preferences into listStateDocs', async () => {
+  it('recovers un-indexed deck and ravenloft state keys from Preferences into listStateDocs', async () => {
     const b = new CapacitorBackend();
     prefs.set('deck:layout', '{"version":1,"pages":[{"id":"p1","name":"Custom","buttons":[]}]}');
+    prefs.set('ravenloft:session', '{"version":1,"tick":4,"partyNode":"K10"}');
     const docs = await b.listStateDocs();
-    expect(docs).toHaveLength(1);
-    expect(docs[0]).toMatchObject({
+    expect(docs).toHaveLength(2);
+    expect(docs.find((d) => d.id === 'state/deck/layout')).toMatchObject({
       id: 'state/deck/layout',
       value: '{"version":1,"pages":[{"id":"p1","name":"Custom","buttons":[]}]}',
       updatedAt: 1,
     });
+    expect(docs.find((d) => d.id === 'state/ravenloft/session')).toMatchObject({
+      id: 'state/ravenloft/session',
+      value: '{"version":1,"tick":4,"partyNode":"K10"}',
+      updatedAt: 1,
+    });
     expect(JSON.parse(prefs.get('sync.state.index')!)).toEqual({
       'state/deck/layout': 1,
+      'state/ravenloft/session': 1,
     });
+  });
+
+  it('toggles optional plugins persistently via setPluginEnabled without wiping storage', async () => {
+    const b = new CapacitorBackend();
+    const initial = await b.getConfig();
+    expect(initial.plugins.find((p) => p.id === 'ravenloft')?.enabled).toBe(true);
+
+    const disabled = await b.setPluginEnabled('ravenloft', false);
+    expect(disabled.plugins.find((p) => p.id === 'ravenloft')?.enabled).toBe(false);
+
+    const reloaded = await b.getConfig();
+    expect(reloaded.plugins.find((p) => p.id === 'ravenloft')?.enabled).toBe(false);
+    expect(reloaded.plugins.find((p) => p.id === 'dnd5e')?.enabled).toBe(true);
   });
 });
 

@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import type { CompendiumEntry, CompendiumPack, CompendiumSearchHit } from './compendium.js';
+import type { Scene } from './scene.js';
 
 export interface PluginNavItem {
   path: string;
@@ -26,6 +27,8 @@ export interface PluginAction {
 export interface ClientPlugin {
   id: string;
   name: string;
+  description?: string;
+  defaultEnabled?: boolean;
   nav: PluginNavItem[];
   routes: { path: string; component: ComponentType }[];
   /** Compendium packs bundled with this plugin (loaded once at startup). */
@@ -46,6 +49,15 @@ export interface PluginRuntime {
   getCompendiumEntry(packId: string, entryId: string): CompendiumEntry | null;
   /** Opens the entry slide-over panel. */
   openCompendiumEntry(packId: string, entryId: string): void;
+  /** Lists all configured Atmosphere Scenes in the host app. */
+  listScenes(): Promise<Scene[]>;
+  /**
+   * Transitions music, ambience, and HA lighting to the given Scene without
+   * toggling off an already-active scene or navigating away from the plugin.
+   */
+  activateScene(sceneId: string, opts?: { skipHa?: boolean }): Promise<void>;
+  /** Triggers a raw Home Assistant cue directly when no full Scene is bound. */
+  triggerHaScene?(sceneId: string, transitionSec?: number, fxScript?: string): Promise<void>;
   getBackend?(): any;
 }
 

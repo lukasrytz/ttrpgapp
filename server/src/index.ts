@@ -13,20 +13,44 @@ const db = openDb(resolvePath(config.dataDir));
 
 const app = Fastify({ logger: { level: 'warn' } });
 
-app.get('/api/config', (): ClientConfig => {
-  return {
-    plugins: availablePlugins().map((p) => ({
-      id: p.id,
-      name: p.name,
-      enabled: !!config.plugins[p.id],
-    })),
-  };
-});
-
 const kvGet = db.prepare('SELECT value FROM plugin_state WHERE plugin_id = ? AND key = ?');
 const kvPut = db.prepare(
   'INSERT INTO plugin_state (plugin_id, key, value) VALUES (?, ?, ?) ' +
     'ON CONFLICT (plugin_id, key) DO UPDATE SET value = excluded.value',
+);
+
+function readPluginOverrides(): Record<string, boolean> {
+  const row = kvGet.get('settings', 'plugins') as { value: string } | undefined;
+  if (!row?.value) return {};
+  try {
+    const parsed = JSON.parse(row.value);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function buildClientConfig(): ClientConfig {
+  const overrides = readPluginOverrides();
+  return {
+    plugins: availablePlugins().map((p) => ({
+      id: p.id,
+      name: p.name,
+      enabled: overrides[p.id] ?? !!config.plugins[p.id],
+    })),
+  };
+}
+
+app.get('/api/config', (): ClientConfig => buildClientConfig());
+
+app.put<{ Params: { pluginId: string }; Body: { enabled: boolean } }>(
+  '/api/config/plugins/:pluginId',
+  (req) => {
+    const overrides = readPluginOverrides();
+    overrides[req.params.pluginId] = Boolean(req.body?.enabled);
+    kvPut.run('settings', 'plugins', JSON.stringify(overrides));
+    return buildClientConfig();
+  },
 );
 
 app.get<{ Params: { pluginId: string; key: string } }>(

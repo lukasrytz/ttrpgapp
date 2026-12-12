@@ -9,5 +9,5 @@ export interface AppConfig {
 
 /** Subset of the config the client is allowed to see. */
 export interface ClientConfig {
-  plugins: { id: string; name: string; enabled: boolean }[];
+  plugins: { id: string; name: string; enabled: boolean; description?: string }[];
 }

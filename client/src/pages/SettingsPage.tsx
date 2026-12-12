@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MusicFolder, MusicTagCatalog } from '@ttrpgapp/shared';
 import { syncManager, type SyncState } from '../sync/manager';
 import { backend, getCapacitorBackend } from '../backend';
+import { availableClientPlugins } from '../plugins';
 import { useSfx } from '../player/SfxProvider';
 import { isKeepAwakeEnabled, setKeepAwakeEnabled } from '../util/keepAwake';
 import { showToast } from '../toast';
@@ -225,9 +226,95 @@ export default function SettingsPage() {
       )}
 
       <SfxSettingsSection />
+      <PluginsSettingsSection />
       <HomeAssistantSettingsSection />
       <AboutSettingsSection />
     </div>
+  );
+}
+
+function PluginsSettingsSection() {
+  const qc = useQueryClient();
+  const configQuery = useQuery({
+    queryKey: ['config'],
+    queryFn: () => backend().getConfig(),
+  });
+  const togglePlugin = useMutation({
+    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
+      backend().setPluginEnabled(id, enabled),
+    onSuccess: (updated, vars) => {
+      qc.setQueryData(['config'], updated);
+      window.dispatchEvent(new CustomEvent('ttrpg-config-changed', { detail: updated }));
+      const pluginName =
+        updated.plugins.find((p) => p.id === vars.id)?.name ?? vars.id;
+      showToast(
+        `${pluginName} ${vars.enabled ? 'enabled' : 'disabled'}`,
+        vars.enabled ? '🧩' : '⏸️',
+      );
+    },
+    onError: (err) => {
+      showToast(
+        `Failed to update plugin: ${err instanceof Error ? err.message : String(err)}`,
+        '⚠️',
+      );
+    },
+  });
+
+  const plugins = configQuery.data?.plugins ?? [];
+
+  return (
+    <section className="settings-section" style={{ marginTop: '24px' }}>
+      <h2>Extensions & Plugins</h2>
+      <p className="muted">
+        Enable or disable optional campaign modules and system trackers. Disabled extensions are hidden from sidebar navigation and routes without deleting your saved session data.
+      </p>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '12px' }}>
+        {plugins.map((p) => {
+          const meta = availableClientPlugins.find((cp) => cp.id === p.id);
+          const desc = p.description ?? meta?.description;
+          return (
+            <div
+              key={p.id}
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                padding: '12px 14px',
+                borderRadius: 'var(--radius-md)',
+                border: `1px solid ${p.enabled ? 'var(--border-bright)' : 'var(--border)'}`,
+                background: p.enabled ? 'var(--bg-card)' : 'var(--bg-panel)',
+                minHeight: '56px',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '2px',
+                  minWidth: 0,
+                  flex: '1 1 240px',
+                }}
+              >
+                <span style={{ fontWeight: 700, fontSize: '15px' }}>{p.name}</span>
+                {desc && <span className="small muted">{desc}</span>}
+              </div>
+              <button
+                type="button"
+                className={p.enabled ? 'primary' : 'secondary'}
+                disabled={togglePlugin.isPending}
+                aria-pressed={p.enabled}
+                onClick={() => togglePlugin.mutate({ id: p.id, enabled: !p.enabled })}
+                style={{ minHeight: '48px', minWidth: '96px', flexShrink: 0 }}
+              >
+                {p.enabled ? 'Enabled' : 'Disabled'}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 

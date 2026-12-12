@@ -11,7 +11,7 @@ const DEFAULTS: AppConfig = {
   sfxFolders: [],
   notesVault: './vault',
   dataDir: './data',
-  plugins: { dnd5e: true },
+  plugins: { dnd5e: true, ravenloft: true },
 };
 
 function readJsonIfExists(p: string): Partial<AppConfig> {

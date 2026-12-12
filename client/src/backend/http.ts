@@ -38,6 +38,12 @@ export class HttpBackend implements Backend {
     return get<ClientConfig>('/api/config');
   }
 
+  setPluginEnabled(pluginId: string, enabled: boolean) {
+    return send<ClientConfig>('PUT', `/api/config/plugins/${encodeURIComponent(pluginId)}`, {
+      enabled,
+    });
+  }
+
   private async allTracks() {
     return (await get<{ tracks: Track[] }>('/api/music/tracks')).tracks;
   }

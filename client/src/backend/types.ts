@@ -21,6 +21,7 @@ export interface TrackUpdate {
  */
 export interface Backend {
   getConfig(): Promise<ClientConfig>;
+  setPluginEnabled(pluginId: string, enabled: boolean): Promise<ClientConfig>;
 
   /** Tracks in the library, i.e. only from folders the user selected. */
   listTracks(): Promise<Track[]>;

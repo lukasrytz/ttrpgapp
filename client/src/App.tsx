@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
-import { Routes, Route, NavLink, useLocation } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Routes, Route, NavLink, Navigate, useLocation } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import type { ClientConfig } from '@ttrpgapp/shared';
 import { availableClientPlugins } from './plugins';
-import { PlayerProvider } from './player/PlayerProvider';
-import { SfxProvider } from './player/SfxProvider';
+import { PlayerProvider, usePlayer } from './player/PlayerProvider';
+import { SfxProvider, useSfx } from './player/SfxProvider';
 import PlayerBar from './player/PlayerBar';
 import CommandPalette from './components/CommandPalette';
 import QuickCaptureSheet, { openQuickCapture } from './components/QuickCaptureSheet';
@@ -17,6 +18,9 @@ import { syncManager, type SyncState } from './sync/manager';
 import SessionClockPill from './components/SessionClockPill';
 import PartyPassivesChip from './components/PartyPassivesChip';
 import { applyKeepAwake } from './util/keepAwake';
+import { backend } from './backend';
+import { initCompendium, registerSceneActivator } from './compendium';
+import { executeSceneTransition } from './scene/transition';
 
 const CORE_NAV = [
   { path: '/', label: 'Deck', iconFantasy: '🎛️', iconHorror: '🎛️', iconScifi: '🎛️' },
@@ -50,8 +54,55 @@ function openPalette() {
   window.dispatchEvent(new CustomEvent('open-command-palette'));
 }
 
+function PluginRuntimeSceneBridge() {
+  const player = usePlayer();
+  const sfx = useSfx();
+  const qc = useQueryClient();
+  const playerRef = useRef(player);
+  playerRef.current = player;
+  const sfxRef = useRef(sfx);
+  sfxRef.current = sfx;
+
+  useEffect(() => {
+    return registerSceneActivator(async (sceneId, opts) => {
+      const [tracks, clips] = await Promise.all([
+        qc.fetchQuery({ queryKey: ['tracks'], queryFn: () => backend().listTracks() }),
+        qc.fetchQuery({ queryKey: ['sfxClips'], queryFn: () => backend().listSfx() }),
+      ]);
+      await executeSceneTransition({
+        sceneId,
+        tracks,
+        clips,
+        player: playerRef.current,
+        sfx: sfxRef.current,
+        toggleIfActive: false,
+        skipHa: opts?.skipHa,
+      });
+    });
+  }, [qc]);
+
+  return null;
+}
+
 export default function App({ config }: { config: ClientConfig }) {
-  const enabledIds = new Set(config.plugins.filter((p) => p.enabled).map((p) => p.id));
+  const [liveConfig, setLiveConfig] = useState<ClientConfig>(config);
+  useEffect(() => {
+    setLiveConfig(config);
+  }, [config]);
+
+  useEffect(() => {
+    const onConfigChanged = (e: Event) => {
+      const next = (e as CustomEvent<ClientConfig>).detail;
+      if (!next) return;
+      setLiveConfig(next);
+      const ids = new Set(next.plugins.filter((p) => p.enabled).map((p) => p.id));
+      void initCompendium(availableClientPlugins, ids);
+    };
+    window.addEventListener('ttrpg-config-changed', onConfigChanged);
+    return () => window.removeEventListener('ttrpg-config-changed', onConfigChanged);
+  }, []);
+
+  const enabledIds = new Set(liveConfig.plugins.filter((p) => p.enabled).map((p) => p.id));
   const activePlugins = availableClientPlugins.filter((p) => enabledIds.has(p.id));
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [theme, setTheme] = useState<string>('theme-fantasy');
@@ -89,6 +140,7 @@ export default function App({ config }: { config: ClientConfig }) {
   return (
     <PlayerProvider>
       <SfxProvider>
+        <PluginRuntimeSceneBridge />
         <div className={`app ${theme}`}>
           <div className="topbar">
             <button className="icon-btn" aria-label="Menu" onClick={() => setDrawerOpen(true)}>
@@ -199,6 +251,7 @@ export default function App({ config }: { config: ClientConfig }) {
                     />
                   )),
                 )}
+                <Route path="/p/*" element={<Navigate to="/" replace />} />
               </Routes>
             </div>
             <PlayerBar />

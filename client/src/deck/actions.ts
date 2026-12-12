@@ -1,7 +1,6 @@
 import type { DeckAction, LeafDeckAction, SfxClip, Track } from '@ttrpgapp/shared';
 import {
   formatDiceResult,
-  planTransition,
   rollDice,
   rollOnMarkdownTable,
   rollOracle,
@@ -14,7 +13,7 @@ import { fromSerializable, matches } from '../music/filter';
 import { showToast } from '../toast';
 import { modifyCounter } from './counterStore';
 import { availableClientPlugins } from '../plugins';
-import { getActiveSceneState, loadSceneLibrary, setActiveSceneState } from '../scene/store';
+import { executeSceneTransition } from '../scene/transition';
 import { backend } from '../backend';
 import { appendQuickNote } from '../session/quickNote';
 import { generateNameBatch, generateQuirkFlaw } from '../pages/generatorsData';
@@ -154,76 +153,19 @@ function runLeafAction(action: LeafDeckAction, deps: DeckActionDeps): void {
       break;
     }
     case 'scene': {
-      void (async () => {
-        try {
-          const activeState = await getActiveSceneState();
-          const lib = await loadSceneLibrary();
-          const current = activeState.sceneId
-            ? lib.scenes.find((s) => s.id === activeState.sceneId) ?? null
-            : null;
-          const target = lib.scenes.find((s) => s.id === action.sceneId) ?? null;
-
-          if (!target) {
-            showToast('Scene not found', '⚠️');
-            return;
-          }
-
-          const isCurrentlyActive = activeState.sceneId === action.sceneId;
-          const next = isCurrentlyActive ? null : target;
-          const transition = planTransition(current, next);
-
-          // Stop loops
-          for (const sig of transition.stopLoops) {
-            deps.sfx.stopLoop(sig);
-          }
-
-          // Start loops
-          for (const loop of transition.startLoops) {
-            const clip = deps.clips.find(
-              (c) => trackSignature(c.path, c.durationSec) === loop.sig,
-            );
-            if (clip) {
-              deps.sfx.startLoop(clip, loop.volume);
-            }
-          }
-
-          // Music
-          if (transition.music) {
-            const filter = fromSerializable(transition.music);
-            const filtered = deps.tracks.filter((t) => matches(t, filter));
-            if (filtered.length > 0) {
-              deps.player.playQueue(shuffleTracks(filtered));
-            }
-          }
-
-          // Note Section
-          if (transition.openNote) {
-            deps.navigate(`/notes?path=${encodeURIComponent(transition.openNote.path)}`);
-          }
-
-          // Home Assistant scene
-          if (transition.haScene) {
-            const be = backend();
-            if ('triggerHaScene' in be && typeof (be as any).triggerHaScene === 'function') {
-              void (be as any).triggerHaScene(transition.haScene).catch((err: unknown) => {
-                showToast(
-                  `Lighting failed: ${err instanceof Error ? err.message : String(err)}`,
-                  '💡',
-                );
-              });
-            }
-          }
-
-          await setActiveSceneState(next ? next.id : null);
-          if (next) {
-            showToast(`Scene: ${next.name}`, next.icon || '🎭');
-          } else {
-            showToast(`Exited ${action.name || 'scene'}`, '🎭');
-          }
-        } catch {
-          showToast('Scene transition failed', '⚠️');
-        }
-      })();
+      void executeSceneTransition({
+        sceneId: action.sceneId,
+        tracks: deps.tracks,
+        clips: deps.clips,
+        player: deps.player,
+        sfx: deps.sfx,
+        toggleIfActive: true,
+        navigate: deps.navigate,
+        showSceneToast: true,
+        fallbackName: action.name,
+      }).catch(() => {
+        showToast('Scene transition failed', '⚠️');
+      });
       break;
     }
     case 'quickNote': {

@@ -65,6 +65,7 @@ const MUSIC_KEY = 'tags';
 const SYNC_STATE_INDEX = 'sync.state.index'; // id -> updatedAt for plugin state docs
 const SYNC_META = 'sync.meta';
 const SYNC_TOMB = 'sync.tombstones';
+const PLUGIN_TOGGLES_KEY = 'settings.plugins';
 
 /** Known synced Preferences keys so any un-indexed pre-existing state self-heals into sync. */
 const KNOWN_SYNC_STATE_KEYS: readonly [string, string][] = [
@@ -75,6 +76,7 @@ const KNOWN_SYNC_STATE_KEYS: readonly [string, string][] = [
   ['dnd5e', 'encounter'],
   ['dnd5e', 'party'],
   ['dnd5e', 'encounters'],
+  ['ravenloft', 'session'],
   ['music', 'tags'],
   ['settings', 'ha'],
 ];
@@ -148,11 +150,25 @@ export class CapacitorBackend implements Backend {
   }
 
   async getConfig(): Promise<ClientConfig> {
-    // No config file on device; every compiled-in plugin is enabled.
-    const { availableClientPlugins } = await import('../plugins');
+    const [{ availableClientPlugins }, overrides] = await Promise.all([
+      import('../plugins'),
+      prefGet<Record<string, boolean>>(PLUGIN_TOGGLES_KEY, {}),
+    ]);
     return {
-      plugins: availableClientPlugins.map((p) => ({ id: p.id, name: p.name, enabled: true })),
+      plugins: availableClientPlugins.map((p) => ({
+        id: p.id,
+        name: p.name,
+        description: p.description,
+        enabled: overrides[p.id] ?? (p.defaultEnabled ?? true),
+      })),
     };
+  }
+
+  async setPluginEnabled(pluginId: string, enabled: boolean): Promise<ClientConfig> {
+    const overrides = await prefGet<Record<string, boolean>>(PLUGIN_TOGGLES_KEY, {});
+    overrides[pluginId] = enabled;
+    await prefSet(PLUGIN_TOGGLES_KEY, overrides);
+    return this.getConfig();
   }
 
   /**
